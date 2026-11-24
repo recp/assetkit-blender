@@ -69,7 +69,7 @@ _UP_AXIS_ITEMS = (
 
 
 def _format_default_apply_modifiers(export_format: str) -> bool:
-    return export_format in _APPLY_MODIFIER_FORMATS
+    return export_format in _MESH_TRANSFORM_FORMATS or export_format == "3MF"
 
 
 def _on_export_format_changed(self, _context) -> None:
@@ -184,7 +184,7 @@ class ASSETKIT_OT_export_assetkit(bpy.types.Operator, ExportHelper):
     apply_modifiers: bpy.props.BoolProperty(
         name="Apply Modifiers",
         description="Apply object modifiers before mesh export",
-        default=True,
+        default=False,
     )
     export_uv: bpy.props.BoolProperty(
         name="UVs",
@@ -486,7 +486,7 @@ class ASSETKIT_OT_export_assetkit(bpy.types.Operator, ExportHelper):
         description="PLY vertex color export mode",
         items=(
             ("SRGB", "sRGB", "Write colors as uchar sRGB values"),
-            ("LINEAR", "Linear", "Write colors as uchar linear values"),
+            ("LINEAR", "Linear", "Write colors as floating-point linear values"),
             ("NONE", "None", "Do not export vertex colors"),
         ),
         default="SRGB",
@@ -538,7 +538,9 @@ class ASSETKIT_OT_export_assetkit(bpy.types.Operator, ExportHelper):
             if ply:
                 ply.prop(self, "ply_format")
                 ply.prop(self, "ply_export_triangulated_mesh")
-                ply.prop(self, "ply_bake_textures")
+                colors = ply.column()
+                colors.active = self.ply_export_colors != "NONE" and self.export_vertex_colors
+                colors.prop(self, "ply_bake_textures")
 
     def _draw_coordinates_settings(self, layout):
         if self.export_format in _MESH_TRANSFORM_FORMATS:
@@ -596,7 +598,10 @@ class ASSETKIT_OT_export_assetkit(bpy.types.Operator, ExportHelper):
                     tangent = mesh.column()
                     tangent.active = self.export_normals
                     tangent.prop(self, "export_tangents")
-                mesh.prop(self, "export_vertex_colors")
+                if self.export_format == "PLY":
+                    mesh.prop(self, "ply_export_colors")
+                else:
+                    mesh.prop(self, "export_vertex_colors")
                 mesh.prop(self, "export_attributes")
 
         if has_material_settings:
@@ -771,9 +776,7 @@ class ASSETKIT_OT_export_assetkit(bpy.types.Operator, ExportHelper):
                 ply_up_axis=self.ply_up_axis,
                 ply_export_uv=self.export_uv if self.export_format == "PLY" else self.ply_export_uv,
                 ply_export_normals=self.export_normals if self.export_format == "PLY" else self.ply_export_normals,
-                ply_export_colors=(
-                    "SRGB" if self.export_format == "PLY" and self.export_vertex_colors else self.ply_export_colors
-                ),
+                ply_export_colors=self.ply_export_colors,
                 ply_export_triangulated_mesh=self.ply_export_triangulated_mesh,
                 ply_bake_textures=self.ply_bake_textures,
                 three_mf_compression_level=self.three_mf_compression_level,
