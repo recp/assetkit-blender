@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from operator import attrgetter
 
 import bpy
 
@@ -77,48 +78,67 @@ def _configure_unlit_shader(
     return emission, None
 
 
+_MATERIAL_PROPS = tuple(
+    (f"assetkit_{name}", attrgetter(name), default)
+    for name, default in (
+        ("iridescence", 0.0),
+        ("iridescence_ior", 1.3),
+        ("iridescence_thickness_minimum", 100.0),
+        ("iridescence_thickness_maximum", 400.0),
+        ("volume_thickness", 0.0),
+        ("volume_attenuation_color", (1.0, 1.0, 1.0)),
+        ("volume_attenuation_distance", math.inf),
+        ("volume_scatter_anisotropy", 0.0),
+        ("anisotropy", 0.0),
+        ("anisotropy_rotation", 0.0),
+        ("diffuse_transmission", 0.0),
+        ("diffuse_transmission_color", (1.0, 1.0, 1.0)),
+        ("dispersion", 0.0),
+        ("transparent_color", (1.0, 1.0, 1.0, 1.0)),
+        ("transparent_amount", 1.0),
+        ("opacity", 1.0),
+        ("transparent_inverted", False),
+        ("normal_scale", 1.0),
+        ("occlusion_strength", 1.0),
+        ("emissive_strength", 1.0),
+        ("clearcoat_normal_scale", 1.0),
+    )
+)
+_MATERIAL_TEXTURE_PROPS = tuple(
+    (f"assetkit_{name}_texture", attrgetter(f"{name}_texture"))
+    for name in (
+        "iridescence",
+        "iridescence_thickness",
+        "volume_thickness",
+        "anisotropy",
+        "diffuse_transmission",
+        "diffuse_transmission_color",
+        "transparent",
+    )
+)
+
+
 def _set_assetkit_material_props(mat: bpy.types.Material, data: MeshPrimitiveData) -> None:
-    props = {
-        "assetkit_iridescence": data.iridescence,
-        "assetkit_iridescence_ior": data.iridescence_ior,
-        "assetkit_iridescence_thickness_minimum": data.iridescence_thickness_minimum,
-        "assetkit_iridescence_thickness_maximum": data.iridescence_thickness_maximum,
-        "assetkit_volume_thickness": data.volume_thickness,
-        "assetkit_volume_attenuation_color": data.volume_attenuation_color,
-        "assetkit_volume_attenuation_distance": data.volume_attenuation_distance,
-        "assetkit_volume_scatter_anisotropy": data.volume_scatter_anisotropy,
-        "assetkit_anisotropy": data.anisotropy,
-        "assetkit_anisotropy_rotation": data.anisotropy_rotation,
-        "assetkit_diffuse_transmission": data.diffuse_transmission,
-        "assetkit_diffuse_transmission_color": data.diffuse_transmission_color,
-        "assetkit_dispersion": data.dispersion,
-        "assetkit_transparent_color": data.transparent_color,
-        "assetkit_transparent_amount": data.transparent_amount,
-        "assetkit_opacity": data.opacity,
-        "assetkit_transparent_inverted": bool(data.transparent_inverted),
-        "assetkit_normal_scale": data.normal_scale,
-        "assetkit_occlusion_strength": data.occlusion_strength,
-        "assetkit_emissive_strength": data.emissive_strength,
-        "assetkit_clearcoat_normal_scale": data.clearcoat_normal_scale,
-        "assetkit_material_type": data.material_type,
-        "assetkit_file_type": data.file_type,
-        "assetkit_iridescence_texture": data.iridescence_texture,
-        "assetkit_iridescence_thickness_texture": data.iridescence_thickness_texture,
-        "assetkit_volume_thickness_texture": data.volume_thickness_texture,
-        "assetkit_anisotropy_texture": data.anisotropy_texture,
-        "assetkit_diffuse_transmission_texture": data.diffuse_transmission_texture,
-        "assetkit_diffuse_transmission_color_texture": data.diffuse_transmission_color_texture,
-        "assetkit_transparent_texture": data.transparent_texture,
-    }
-    if _material_extra_extension(data, "KHR_materials_ior") is not None or abs(float(data.ior) - 1.5) > 1e-6:
-        props["assetkit_ior"] = data.ior
+    has_ior = abs(data.ior - 1.5) > 1e-6 or _material_extra_extension(data, "KHR_materials_ior") is not None
     scatter_color = _volume_scatter_color(data)
-    if scatter_color:
-        props["assetkit_volume_scatter_multiscatter_color"] = scatter_color
-    for key, value in props.items():
-        if _is_default_material_prop(key, value):
-            continue
-        mat[key] = value
+
+    for key, get_value, default in _MATERIAL_PROPS:
+        value = get_value(data)
+        if not _is_default_material_value(value, default):
+            mat[key] = value
+
+    mat["assetkit_material_type"] = data.material_type
+    mat["assetkit_file_type"] = data.file_type
+
+    for key, get_value in _MATERIAL_TEXTURE_PROPS:
+        value = get_value(data)
+        if value:
+            mat[key] = value
+
+    if has_ior and data.ior:
+        mat["assetkit_ior"] = data.ior
+    if scatter_color and not _tuple_close(scatter_color, (0.0, 0.0, 0.0)):
+        mat["assetkit_volume_scatter_multiscatter_color"] = scatter_color
 
     for role, info in (data.texture_infos or {}).items():
         prefix = f"assetkit_texture_{role}"
@@ -153,48 +173,10 @@ def _set_assetkit_material_props(mat: bpy.types.Material, data: MeshPrimitiveDat
             mat[f"{prefix}_transform_rotation"] = info.transform_rotation
 
 
-_MATERIAL_PROP_DEFAULTS = {
-    "assetkit_iridescence": 0.0,
-    "assetkit_iridescence_ior": 1.3,
-    "assetkit_iridescence_thickness_minimum": 100.0,
-    "assetkit_iridescence_thickness_maximum": 400.0,
-    "assetkit_volume_thickness": 0.0,
-    "assetkit_volume_attenuation_color": (1.0, 1.0, 1.0),
-    "assetkit_volume_attenuation_distance": math.inf,
-    "assetkit_volume_scatter_multiscatter_color": (0.0, 0.0, 0.0),
-    "assetkit_volume_scatter_anisotropy": 0.0,
-    "assetkit_anisotropy": 0.0,
-    "assetkit_anisotropy_rotation": 0.0,
-    "assetkit_diffuse_transmission": 0.0,
-    "assetkit_diffuse_transmission_color": (1.0, 1.0, 1.0),
-    "assetkit_dispersion": 0.0,
-    "assetkit_transparent_color": (1.0, 1.0, 1.0, 1.0),
-    "assetkit_transparent_amount": 1.0,
-    "assetkit_opacity": 1.0,
-    "assetkit_transparent_inverted": False,
-    "assetkit_normal_scale": 1.0,
-    "assetkit_occlusion_strength": 1.0,
-    "assetkit_emissive_strength": 1.0,
-    "assetkit_clearcoat_normal_scale": 1.0,
-}
-
-
-def _is_default_material_prop(key: str, value) -> bool:
-    if value == "":
-        return True
-    if key in {"assetkit_material_type", "assetkit_file_type"}:
-        return False
-    default = _MATERIAL_PROP_DEFAULTS.get(key)
-    if default is None:
-        return value == 0.0
+def _is_default_material_value(value, default) -> bool:
     if isinstance(default, tuple):
         return _tuple_close(value, default)
-    try:
-        if float(value) == float(default):
-            return True
-        return abs(float(value) - float(default)) <= 1.0e-6
-    except (TypeError, ValueError):
-        return value == default
+    return value == default or abs(value - default) <= 1.0e-6
 
 
 def _ensure_gltf_settings_node(mat: bpy.types.Material, data: MeshPrimitiveData, bsdf=None):
