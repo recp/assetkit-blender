@@ -1061,6 +1061,8 @@ def _line_primitive_can_join_surface_group(
     first = surfaces[0]
     if not _same_mesh_run(line, first) or not line.vertices_f32 or not line.indices_u32:
         return False
+    if line.file_type == AK_FILE_TYPE_WAVEFRONT and (line.primitive_extra or first.primitive_extra):
+        return False
     if line.instance_count or line.has_gsplat or line.has_skin:
         return False
     if line.morph_targets or line.morph_anim_channels or line.material_anim_channels:
@@ -1094,10 +1096,15 @@ def _mesh_group_key(primitive: MeshPrimitiveData) -> tuple | None:
     if primitive.point_attr_count:
         return None
 
+    if primitive.file_type == AK_FILE_TYPE_WAVEFRONT:
+        # a Blender object only has one primitive extras payload.
+        if primitive.primitive_extra:
+            return None
+        if not primitive.object_name or primitive.object_name == "AssetKitObject":
+            mesh_key = 0
+
     uv_sig = _loop_attr_signature(primitive.uv_sets)
     color_sig = _loop_attr_signature(primitive.color_sets)
-    if int(primitive.file_type or 0) == AK_FILE_TYPE_WAVEFRONT:
-        mesh_key = 0
 
     return (
         int(primitive.node_index),
