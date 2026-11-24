@@ -206,6 +206,17 @@ akb_doc_is_wavefront(const AkDoc *doc) {
   return doc && doc->inf && doc->inf->ftype == AK_FILE_TYPE_WAVEFRONT;
 }
 
+static const char*
+akb_mesh_object_name(const AkNode     *node,
+                     const AkGeometry *geom,
+                     uint32_t          file_type) {
+  const char *fallback = "AssetKitObject";
+
+  if (file_type == AK_FILE_TYPE_WAVEFRONT)
+    fallback = akb_name(geom->name, fallback);
+  return akb_name(node->name, fallback);
+}
+
 static int
 akb_wavefront_primitive_smooth(const AkDoc *doc, const AkMeshPrimitive *prim) {
   return akb_doc_is_wavefront(doc)
@@ -385,7 +396,7 @@ akb_extract_simple_mesh_group(AkbArena *arena,
   out.face_count = (uint32_t)total_face_count;
 
   if (node) {
-    out.object_name = akb_name(node->name, "AssetKitObject");
+    out.object_name = akb_mesh_object_name(node, geom, out.file_type);
     ak_transformCombine(node->transform, out.matrix);
     out.has_node = 1;
   }
@@ -572,7 +583,7 @@ akb_extract_primitive(AkbArena *arena,
   }
 
   if (node) {
-    out.object_name = akb_name(node->name, "AssetKitObject");
+    out.object_name = akb_mesh_object_name(node, geom, out.file_type);
     ak_transformCombine(node->transform, out.matrix);
     out.has_node = 1;
   }
@@ -1243,6 +1254,7 @@ static int
 akb_primitive_clone_shared(AkbPrimitive *dst,
                            const AkbPrimitive *src,
                            AkNode *node,
+                           const AkGeometry *geom,
                            int32_t node_index) {
   AkbTextureInfo *texture_infos = NULL;
 
@@ -1337,7 +1349,7 @@ akb_primitive_clone_shared(AkbPrimitive *dst,
   dst->has_node = 0;
   dst->object_name = NULL;
   if (node) {
-    dst->object_name = akb_name(node->name, "AssetKitObject");
+    dst->object_name = akb_mesh_object_name(node, geom, dst->file_type);
     ak_transformCombine(node->transform, dst->matrix);
     dst->has_node = 1;
   }
@@ -1384,7 +1396,7 @@ akb_extract_primitive_cached(AkbArena *arena,
                                         prim_index,
                                         &source_index)
       && source_index < list->count) {
-    if (!akb_primitive_clone_shared(&out, &list->items[source_index], node, node_index))
+    if (!akb_primitive_clone_shared(&out, &list->items[source_index], node, geom, node_index))
       return 0;
     if (!akb_list_push(list, &out)) {
       akb_primitive_free(&out);
