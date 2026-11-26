@@ -13,6 +13,9 @@ _revision = 0
 _error = ''
 _enabled = set()
 _cloud_views = {}
+_geometry_sources = set()
+_geometry_source_limit = 2048
+_geometry_source_overflow = False
 
 
 class _PointCloudView:
@@ -58,11 +61,30 @@ def is_native(obj):
 
 
 def clear(geometry=True):
-    global _renderer, _signature
+    global _renderer, _signature, _geometry_source_overflow
+
     _renderer = None
     _signature = None
     if geometry:
         _cloud_views.clear()
+        _geometry_sources.clear()
+        _geometry_source_overflow = False
+
+
+def _observe_geometry(obj):
+    global _geometry_source_overflow
+
+    if _geometry_source_overflow:
+        return
+
+    data = obj.data
+    _geometry_sources.add(obj.as_pointer())
+    if data is not None:
+        _geometry_sources.add(data.as_pointer())
+
+    if len(_geometry_sources) > _geometry_source_limit:
+        _geometry_sources.clear()
+        _geometry_source_overflow = True
 
 
 def redraw():
@@ -138,6 +160,10 @@ def _draw():
                 continue
             if not instance.is_instance and not original.visible_get(viewport=space):
                 continue
+            _observe_geometry(original)
+            if owner != original:
+                _observe_geometry(owner)
+
             cloud = pointcloud(obj, _cloud_views)
             if not is_splat_cloud(cloud) or getattr(cloud, 'type', '') == 'GAUSSIAN_SPLAT':
                 if not instance.is_instance and DISPLAY in original:
@@ -181,9 +207,21 @@ def _changed(_scene, graph):
         return
     for update in graph.updates:
         item = update.id
-        if ((isinstance(item, bpy.types.PointCloud) and 'radiance:base' in item.attributes)
-                or (isinstance(item, bpy.types.Object) and update.is_updated_geometry
-                    and (item.get(ENABLED) or item.type == 'POINTCLOUD'))):
+        if item is None:
+            continue
+
+        original = item.original
+        observed = original.as_pointer() in _geometry_sources
+        if isinstance(original, bpy.types.Object):
+            changed = update.is_updated_geometry and (
+                observed or _geometry_source_overflow or original.get(ENABLED) or original.type == "POINTCLOUD"
+            )
+        elif isinstance(original, bpy.types.PointCloud):
+            changed = observed or "radiance:base" in original.attributes
+        else:
+            changed = observed or (_geometry_source_overflow and update.is_updated_geometry)
+
+        if changed:
             _revision += 1
             break
 

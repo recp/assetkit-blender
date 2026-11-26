@@ -103,6 +103,13 @@ def depth_order(centers, camera, direction=None):
     return np.argsort(depth, kind='stable')
 
 
+def cloud_metadata(cloud):
+    return (
+        int(cloud.get("assetkit_gaussian_splat_color_space", 1)),
+        bool(cloud.get("assetkit_gaussian_splat_antialiased", False)),
+    )
+
+
 class Renderer:
     def __init__(self, entries, budget=1024 * 1024 * 1024):
         self.views = OrderedDict()
@@ -145,30 +152,38 @@ class Renderer:
             index = self.indices[start:start + count]
             index[:, 0] = address + np.arange(count, dtype=np.uint32) * stride
             index[:, 1] = len(self.metadata)
-            self.metadata.append((matrix.copy(), degree,
-                                  int(cloud.get('assetkit_gaussian_splat_color_space', 1)),
-                                  bool(cloud.get('assetkit_gaussian_splat_antialiased', False)), local, start))
+            self.metadata.append((matrix.copy(), degree, *cloud_metadata(cloud), local, start))
             start += count
         self.data = texture(atlas)
         self.uploads += 1
         self.compute, self.shader, self.batch = shaders.create()
 
     def update_transforms(self, entries):
+        moved = False
         changed = False
-        nonempty = [(cloud, matrix) for cloud, matrix in entries if len(cloud.points)]
-        for i, ((_cloud, matrix), meta) in enumerate(zip(nonempty, self.metadata)):
+        nonempty = ((cloud, matrix) for cloud, matrix in entries if len(cloud.points))
+        for i, ((cloud, matrix), meta) in enumerate(zip(nonempty, self.metadata)):
             old, degree, colorspace, antialiased, local, start = meta
-            if old == matrix:
+            color, antialias = cloud_metadata(cloud)
+            if old != matrix:
+                transform = np.asarray(matrix, np.float32)
+                if not np.isfinite(transform).all():
+                    raise ValueError("Non-finite Gaussian object transform")
+
+                self.centers[start : start + len(local)] = local @ transform[:3, :3].T + transform[:3, 3]
+                old = matrix.copy()
+                moved = True
+            elif color == colorspace and antialias == antialiased:
                 continue
-            transform = np.asarray(matrix, np.float32)
-            if not np.isfinite(transform).all():
-                raise ValueError('Non-finite Gaussian object transform')
-            self.centers[start:start + len(local)] = local @ transform[:3, :3].T + transform[:3, 3]
-            self.metadata[i] = (matrix.copy(), degree, colorspace, antialiased, local, start)
+
+            self.metadata[i] = (old, degree, color, antialias, local, start)
             changed = True
+
         if changed:
             for cached in self.views.values():
-                cached['signature'] = cached['sort_key'] = None
+                cached["signature"] = None
+                if moved:
+                    cached["sort_key"] = None
 
     def prepare(self, view, projection, size, key=0):
         signature = (tuple(map(tuple, view)), tuple(map(tuple, projection)), tuple(size))

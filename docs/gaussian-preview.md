@@ -50,7 +50,9 @@ and use **Enable Preview** again. Hide an object to isolate the others.
 
 Point attributes are uploaded on first use and refreshed after geometry changes.
 Instances of the same cloud share the GPU attribute data. Object transforms
-update placement without uploading the attributes again. Perspective views sort
+update placement without uploading the attributes again. Changes to a source
+instanced by Geometry Nodes refresh its preview. Color space and antialiasing
+metadata can update projection without re-sorting the splats. Perspective views sort
 splats globally by distance from the camera across visible clouds. Camera movement
 updates that order; rotation in place only updates projection and shading.
 Orthographic views use depth along the viewing direction. Unchanged views reuse
